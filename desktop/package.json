@@ -1,0 +1,32 @@
+{
+  "name": "ultra-off-road-2027",
+  "productName": "Ultra Off Road 2027",
+  "version": "0.9.12",
+  "description": "Imageniero's Ultra Off Road 2027",
+  "main": "main.js",
+  "author": "Imageniero",
+  "scripts": {
+    "prepare-game": "node prepare.js",
+    "start": "npm run prepare-game && electron .",
+    "dist": "npm run prepare-game && electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.imageniero.ultraoffroad2027",
+    "files": [
+      "main.js",
+      "game/**/*",
+      "build/icon.png"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "UltraOffRoad2027.exe"
+    }
+  }
+}
