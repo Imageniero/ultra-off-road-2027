@@ -1,0 +1,33 @@
+name: Release (exe + zip web)
+on:
+  push: { tags: ['v*'] }
+  workflow_dispatch: { inputs: { tag: { description: 'Etiqueta de la release (p. ej. v0.9.12)', required: true } } }
+permissions: { contents: write }
+jobs:
+  windows:
+    runs-on: windows-latest
+    env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Compilar el .exe
+        working-directory: desktop
+        run: |
+          npm install
+          npm run dist
+      - name: Empaquetar la versión web
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path web | Out-Null
+          Copy-Item index.html web/
+          Copy-Item dist web/dist -Recurse
+          Compress-Archive -Path web/* -DestinationPath UltraOffRoad2027-web.zip
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: Ultra Off Road 2027 ${{ github.event.inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            desktop/dist/UltraOffRoad2027.exe
+            UltraOffRoad2027-web.zip
