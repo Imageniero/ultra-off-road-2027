@@ -15,6 +15,8 @@ Un homenaje en 3D a los arcades de carreras off-road de toda la vida: vista ceni
 - **Carrera rápida, Campeonato** (las copas desbloquean coches especiales) y **Modo Carrera** con mejoras.
 - **Eventos especiales**: lluvia, tornado, kaiju, ovni, lluvia de meteoritos (dejan hoyos en la pista), vacas, helicóptero de la tele, tormenta de arena… y Imageniero DJ.
 - **Música dinámica** de *El Mundo es Simulado (Off Road Remix)*, de Imageniero, con una sección y una mezcla distintas para cada circuito.
+- **Contrarreloj** contra el coche fantasma de tu mejor vuelta.
+- **También en el móvil**, con controles táctiles.
 - **Tutorial** incluido.
 
 | | |
@@ -30,6 +32,8 @@ Un homenaje en 3D a los arcades de carreras off-road de toda la vida: vista ceni
 | Nitro | Espacio | X / RB |
 | Recolocar | R | Y |
 | Pausa | Esc | Start |
+
+En el móvil: palanca a la izquierda (el coche va hacia donde señalas) y botones de nitro y freno a la derecha. En *Opciones → Control táctil* puedes cambiar a volante + gas.
 
 ## Jugar en local
 Abre `index.html` con doble clic (o sirve la carpeta con cualquier servidor estático). No hace falta instalar nada.
@@ -49,7 +53,7 @@ cd desktop
 npm install
 npm run dist           # genera desktop/dist/UltraOffRoad2027.exe
 ```
-También se genera solo en GitHub: sube una etiqueta (`git tag v0.9.12 && git push --tags`) y el workflow *Release (exe + zip web)* adjunta el `.exe` y el zip de la versión web a la Release.
+También se genera solo en GitHub: sube una etiqueta (`git tag v1.0.0 && git push --tags`) y el workflow *Release (exe + zip web)* adjunta el `.exe` y el zip de la versión web a la Release.
 
 ## Créditos
 - Juego, código y circuitos: **Imageniero & Claude (Anthropic)**

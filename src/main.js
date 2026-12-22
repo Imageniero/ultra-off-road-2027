@@ -7,11 +7,13 @@ import { Race, PRIZES } from './race.js';
 import { COLORS, UPGRADES, NITRO_PRICE, upgradePrice, MODELS, buildTruckMesh, loadPaint } from './truck.js';
 import { Sound } from './fx.js';
 import { EVENT_LEVELS } from './events.js';
-import { pollUI, clearUI, padCount, deviceName, setTextMode } from './input.js';
+import { pollUI, clearUI, pushUI, padCount, deviceName, setTextMode, assignDevices, lostPlayer, DEVICES, optionName } from './input.js';
+import { initTouch, touchOn, setTouchMode, touchHud, touchRelease } from './touch.js';
+import { GhostRun, getGhost, clearGhosts } from './ghost.js';
 import { Music, MENU_MIX, FIN_MIX, trackMusic } from './music.js';
-import { tutShow, showMenu, hideMenu, menuActive, menuInput, refreshMenu, hudShow, hudUpdate, loading, money, fmtTime } from './ui.js';
+import { esc, tutShow, showMenu, hideMenu, menuActive, menuInput, refreshMenu, hudShow, hudUpdate, loading, money, fmtTime } from './ui.js';
 
-const VERSION = '0.9.12';
+const VERSION = '1.0.0';
 const SAVE_KEY = 'ultra-offroad-2027-save';
 const params = new URLSearchParams(location.search);
 
@@ -33,8 +35,8 @@ const newProfile = (i) => ({ name: '', color: i, model: 0 });
 const newCareerPlayer = () => ({ money: 30000, nitro: BASE_NITRO, up: { motor: 0, speed: 0, tires: 0, shocks: 0 } });
 const newCareer = () => ({ players: [0, 1, 2, 3].map(newCareerPlayer), round: 0, season: 0, cup: 0, run: null, titles: 0 });
 function defaultSave() {
-  return { v: 2, players: [0, 1, 2, 3].map(newProfile), numPlayers: 1, unlocked: [], cupsWon: [], best: {}, career: newCareer(), cupRun: null,
-    settings: { laps: 4, difficulty: 1, volume: 0.7, quality: 2, retro: false, cars: 8, events: 2 } };
+  return { v: 2, players: [0, 1, 2, 3].map(newProfile), numPlayers: 1, unlocked: [], cupsWon: [], best: {}, devices: ['auto', 'auto', 'auto', 'auto'], career: newCareer(), cupRun: null,
+    settings: { laps: 4, difficulty: 1, volume: 0.7, quality: 2, auto: true, autoLevel: null, touch: 'aim', retro: false, cars: 8, events: 2 } };
 }
 let save = defaultSave();
 try {
@@ -62,12 +64,15 @@ const camera = new THREE.PerspectiveCamera(30, 16 / 9, 10, 1200);
 const sound = new Sound(); sound.vol = save.settings.volume;
 const music = new Music(sound); music.vol = save.settings.music ?? 0.6;
 
-let musicKey = '', musicT = 0, tut = null, tutPrev = 0;
+let musicKey = '', musicT = 0, tut = null;
 let world = null, race = null, state = 'menu', currentTrack = 0, ctx = { mode: 'quick' }, lastTime = 0, hudT = 0;
 
+// calidad en uso: la elegida a mano o la que decide el modo automático
+const Q = () => { const s = save.settings; return s.auto ? (s.autoLevel ?? (touchOn() ? 0 : 2)) : s.quality; };
+const nP = () => (ctx && ctx.solo ? 1 : save.numPlayers);   // jugadores en pista (tutorial y contrarreloj: siempre uno)
 function applyResolution() {
   const w = window.innerWidth, h = window.innerHeight; const s = save.settings;
-  const pr = s.retro ? Math.max(0.12, 300 / h) : Math.min(window.devicePixelRatio || 1, [1, 1.5, 2][s.quality]);
+  const pr = s.retro ? Math.max(0.12, 300 / h) : Math.min(window.devicePixelRatio || 1, (touchOn() ? [1.25, 1.5, 2] : [1, 1.5, 2])[Q()]);
   renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
   canvas.style.imageRendering = s.retro ? 'pixelated' : 'auto';
   fitCamera(camera, w / h);
@@ -98,12 +103,20 @@ function showcase(p, model) {
   preview.lamp = new THREE.PointLight(0xfff4e0, 160, 40, 2); preview.lamp.position.set(-5, 9, 63); world.scene.add(preview.lamp);
   previewCam.position.set(0, 3.6, 66.5); previewCam.lookAt(0, 0.75, 56);
 }
+// modo automático: si el juego va a menos de ~42 imágenes por segundo, baja un escalón; si no sirve de nada, lo deshace y no insiste
+const perf = { n: 0, t: 0, warm: 2, from: null, off: false, reset() { this.n = this.t = 0; this.warm = 2; }, tick(d) {
+  if (this.off || !save.settings.auto || d > 0.5) return; if (this.warm > 0) { this.warm -= d; return; }
+  this.n++; this.t += d; if (this.t < 3) return; const fps = this.n / this.t; this.reset();
+  if (this.from && fps < this.from.fps * 1.1) { setAuto(this.from.q); this.from = null; this.off = true; return; }
+  if (fps < 42 && Q() > 0) { this.from = { fps, q: Q() }; setAuto(Q() - 1); } else this.from = null;
+} };
+function setAuto(q) { save.settings.autoLevel = q; persist(); if (world) world.setQuality(q); applyResolution(); }
+let oldWorld = null;
 function buildWorld(idx) {
   clearPreview();
   if (race) { race.dispose(); race = null; }
-  if (world) { world.dispose(); world = null; }
-  renderer.shadowMap.enabled = save.settings.quality >= 1;
-  world = createWorld(TRACKS[idx], renderer, save.settings.quality); currentTrack = idx;
+  if (oldWorld) oldWorld.dispose(); oldWorld = world;   // el anterior se libera tras pintar el nuevo: así se aprovechan los shaders ya compilados
+  world = createWorld(TRACKS[idx], renderer, Q()); currentTrack = idx; perf.reset();
 }
 
 // ---------- participantes ----------
@@ -116,7 +129,7 @@ function makeAI(count) {
   return list;
 }
 function buildEntrants(mode, ai) {
-  const n = save.numPlayers; const used = []; const ents = []; const career = mode === 'career';
+  const n = nP(); const used = []; const ents = []; const career = mode === 'career';
   const level = career ? Math.min(6, save.career.round * 0.3) : 0;
   const skill = [0.8, 0.88, 0.96][save.settings.difficulty] + (career ? Math.min(0.06, save.career.season * 0.02) : 0);
   for (let p = 0; p < n; p++) {
@@ -130,8 +143,8 @@ function buildEntrants(mode, ai) {
   }
   return ents;
 }
-function startDemo() {
-  buildWorld(Math.floor(Math.random() * TRACKS.length));
+function startDemo(idx) {
+  buildWorld(idx ?? Math.floor(Math.random() * TRACKS.length));
   const ents = makeAI(8).map((a) => ({ human: false, model: a.model, colorIdx: a.k, name: a.name, up: lvUp(2, a.k), nitro: 3, skill: 0.93 + a.k * 0.012 }));
   music.play('menu', MENU_MIX, 2);
   race = new Race(world, { laps: 9999, demo: true, entrants: ents }, null);
@@ -140,13 +153,47 @@ function startDemo() {
 // c = { mode: 'quick' | 'cup' | 'career', ai: [...] }
 function startRace(idx, c) {
   previewOn = false; loading(true, 'Preparando ' + TRACKS[idx].name + '…'); hideMenu(); hudShow(false); state = 'loading'; ctx = c;
+  goFull(); assignDevices(nP(), save.devices);
   setTimeout(() => {
     buildWorld(idx); sound.ensure();
-    race = new Race(world, { laps: c.tutorial ? 2 : save.settings.laps, entrants: buildEntrants(c.mode, c.ai), cash: c.mode === 'career', autopilot: params.has('auto'), events: c.tutorial ? 0 : (save.settings.events ?? 2), forceEvent: params.get('event') || null }, sound);
+    race = new Race(world, { laps: c.tt ? Infinity : c.tutorial ? 2 : save.settings.laps, entrants: buildEntrants(c.mode, c.ai), cash: c.mode === 'career', autopilot: params.has('auto'), tt: c.tt ? (w) => new GhostRun(w, TRACKS[idx].id, ttLap) : null, ttNitro: TT_NITRO, events: c.tutorial || c.tt ? 0 : (save.settings.events ?? 2), forceEvent: params.get('event') || null }, sound);
     race.beatIn = () => music.beatIn(); tut = c.tutorial ? { i: 0, acc: 0, hold: 0 } : null; tutShow(null);
     const tm = trackMusic(TRACKS[idx].id); musicKey = ''; music.play(tm[0], { ...tm[1], drums: 0, vocals: 0, bvox: 0, fx: 0 }, 1.5, ['fin']);
-    applyResolution(); loading(false); hudShow(true); clearUI(); state = 'race';
+    if (c.tt) race.humans[0].nitro = TT_NITRO;
+    applyResolution(); loading(false); hudShow(true); clearUI(); touchRelease(); state = 'race'; if (document.hidden) hidden();
   }, 60);
+}
+// en el móvil, pantalla completa y apaisada (si el navegador lo permite)
+function goFull() {
+  if (!touchOn() || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+  try { document.documentElement.requestFullscreen().then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {}); } catch (e) { /* no disponible */ }
+}
+
+// ---------- contrarreloj ----------
+const TT_NITRO = 3;
+function ttLap(t, prev, better) {
+  if (better) { race.setMessage(prev ? '¡RÉCORD! −' + (prev - t).toFixed(2) : '¡PRIMERA VUELTA!', 1.8); if (sound.ctx) sound.ok(); } else race.setMessage('+' + (t - prev).toFixed(2), 1.4);
+}
+function ttMenu() {
+  previewOn = false; const id = () => TRACKS[quickIdx].id;
+  showMenu({
+    title: 'Contrarreloj', header: () => thumb(quickIdx) + LEGEND,
+    items: [
+      { label: 'Circuito', value: () => TRACKS[quickIdx].name, hint: () => { const g = getGhost(id()); return g ? `Tu fantasma: ${fmtTime(g.t)} · ${MODELS[g.model].name} · ${g.date}` : 'Aún no tienes fantasma aquí: tu primera vuelta lo creará'; }, onLeft: () => { quickIdx = cyc(quickIdx, TRACKS.length, -1); }, onRight: () => { quickIdx = cyc(quickIdx, TRACKS.length, 1); } },
+      { label: '¡A correr!', hint: `Solo contra tu mejor vuelta. ${TT_NITRO} nitros por vuelta, sin rivales, objetos ni eventos. Sal desde la pausa.`, onAccept: () => garage(0, () => startRace(quickIdx, { mode: 'quick', ai: [], tt: true, solo: true }), { solo: true }, ttMenu) },
+      { label: 'Borrar este fantasma', onAccept: () => { if (!getGhost(id())) return false; clearGhosts(id()); } },
+      { label: 'Volver', onAccept: mainMenu },
+    ], index: 1, onBack: mainMenu,
+  });
+}
+// ---------- quién lleva qué mando ----------
+function devicesMenu() {
+  const n = save.numPlayers; const step = (i, d) => { save.devices[i] = DEVICES[cyc(Math.max(0, DEVICES.indexOf(save.devices[i])), DEVICES.length, d)]; persist(); };
+  showMenu({ title: 'Jugadores y controles', subtitle: 'Pulsa un botón de cada mando para que el juego lo detecte.', items: [
+    { label: 'Jugadores', value: () => save.numPlayers, onLeft: () => { save.numPlayers = cyc(save.numPlayers - 1, 4, -1) + 1; persist(); devicesMenu(); }, onRight: () => { save.numPlayers = cyc(save.numPlayers - 1, 4, 1) + 1; persist(); devicesMenu(); } },
+    ...Array.from({ length: n }, (_, i) => ({ label: esc(pname(i)), value: () => optionName(save.devices[i] || 'auto'), hint: () => 'Usará: ' + deviceName(i, n, save.devices), onLeft: () => step(i, -1), onRight: () => step(i, 1) })),
+    { label: 'Volver', onAccept: mainMenu },
+  ], onBack: mainMenu });
 }
 const aiCount = () => Math.max(1, Math.min(8, save.settings.cars || 8) - save.numPlayers);
 
@@ -190,7 +237,7 @@ function quitMenu() {
 }
 function creditsMenu() {
   const h = `<div class="sub" style="line-height:1.7">Juego, código y circuitos: <b>Imageniero &amp; Claude (Anthropic)</b><br>Música: <b>«El Mundo es Simulado (Off Road Remix)»</b>, de <b>Imageniero</b>, exclusiva para este juego<br><a href="https://www.imageniero.com" target="_blank" rel="noopener" style="color:#ffe680">www.imageniero.com</a></div>`;
-  showMenu({ title: 'Créditos', header: h, items: [{ label: 'Volver', onAccept: mainMenu }], onBack: mainMenu });
+  showMenu({ title: 'Créditos', header: h, items: [{ label: 'Volver', onAccept: optionsMenu }], onBack: optionsMenu });
 }
 function mainMenu() {
   state = 'menu'; hudShow(false); previewOn = false;
@@ -198,15 +245,16 @@ function mainMenu() {
     logo: true, className: 'main',
     items: [
       { label: 'Carrera rápida', hint: 'Una carrera suelta. Todos en igualdad: sin mejoras y con los mismos nitros.', onAccept: quickMenu },
-      { label: 'Campeonato', hint: 'Una copa de tres carreras por puntos, en igualdad. Ganar copas desbloquea coches especiales.', onAccept: cupMenu },
+      { label: 'Campeonato', hint: 'Una copa por puntos, en igualdad. Ganar copas desbloquea coches especiales.', onAccept: cupMenu },
+      { label: 'Contrarreloj', hint: 'Tú solo contra el fantasma de tu mejor vuelta.', onAccept: ttMenu },
       { label: () => 'Tutorial' + (save.tutorialDone ? '' : ' ★'), hint: 'Aprende a conducir, usar el nitro, saltar y recolocarte. Recomendado la primera vez.', onAccept: startTutorial },
       { label: 'Modo Carrera', hint: () => `Progresa copa a copa con dinero y mejoras. Temporada ${save.career.season + 1} · ${CUPS[save.career.cup].name}`, onAccept: careerMenu },
-      { label: 'Jugadores', value: () => save.numPlayers, hint: () => Array.from({ length: save.numPlayers }, (_, i) => `J${i + 1}: ${deviceName(i, save.numPlayers)}`).join(' · '),
+      { label: 'Jugadores', value: () => save.numPlayers, hint: () => Array.from({ length: save.numPlayers }, (_, i) => `J${i + 1}: ${deviceName(i, save.numPlayers, save.devices)}`).join(' · ') + '. Acepta para elegir los controles',
+        onAccept: devicesMenu,
         onLeft: () => { save.numPlayers = cyc(save.numPlayers - 1, 4, -1) + 1; persist(); }, onRight: () => { save.numPlayers = cyc(save.numPlayers - 1, 4, 1) + 1; persist(); } },
       { label: 'Récords', hint: 'Mejor vuelta de cada circuito y quién la consiguió', onAccept: recordsMenu },
       { label: 'Garaje', hint: 'Nombre, vehículo y color de cada piloto', onAccept: () => garage(0, mainMenu, {}) },
       { label: 'Opciones', onAccept: optionsMenu },
-      { label: 'Créditos', onAccept: creditsMenu },
       { label: 'Salir', hint: 'Cerrar el juego', onAccept: quitMenu },
     ],
     footer: `v${VERSION} &nbsp;·&nbsp; Ⓐ / Intro: aceptar &nbsp;·&nbsp; ✚ / flechas: mover &nbsp;·&nbsp; Mandos detectados: ${padCount()}`,
@@ -230,10 +278,10 @@ function cupMenu() {
   previewOn = false;
   const run = save.cupRun;
   const items = [];
-  if (run) items.push({ label: `Continuar ${CUPS[run.cup].name}`, hint: `Carrera ${run.race + 1} de 3`, onAccept: () => { save.numPlayers = run.n; nextRunRace(run); } });
+  if (run) items.push({ label: `Continuar ${CUPS[run.cup].name}`, hint: `Carrera ${run.race + 1} de ${CUPS[run.cup].tracks.length}`, onAccept: () => { save.numPlayers = run.n; nextRunRace(run); } });
   items.push({ label: 'Copa', value: () => CUPS[cupSel].name + (save.cupsWon.includes(cupSel) ? ' ★' : ''), hint: () => `Premio: desbloquea el ${MODELS[modelIdx(CUPS[cupSel].unlock)].name}` + (save.cupsWon.includes(cupSel) ? ' (ya ganada)' : ''), onLeft: () => { cupSel = cyc(cupSel, CUPS.length, -1); }, onRight: () => { cupSel = cyc(cupSel, CUPS.length, 1); } });
   items.push(lapsItem(), carsItem(), diffItem(), eventsItem());
-  items.push({ label: 'Empezar copa', hint: 'Tres carreras por puntos. Sin mejoras y con los mismos nitros para todos.', onAccept: () => garage(0, () => { const r = newRun('cup', cupSel); save.cupRun = r; persist(); nextRunRace(r); }, {}, cupMenu) });
+  items.push({ label: 'Empezar copa', hint: () => `${CUPS[cupSel].tracks.length} carreras por puntos. Sin mejoras y con los mismos nitros para todos.`, onAccept: () => garage(0, () => { const r = newRun('cup', cupSel); save.cupRun = r; persist(); nextRunRace(r); }, {}, cupMenu) });
   items.push({ label: 'Volver', onAccept: mainMenu });
   showMenu({ title: 'Campeonato', header: () => cupThumbs(cupSel), className: 'wide', items, index: run ? 0 : items.length - 2, onBack: mainMenu });
 }
@@ -242,7 +290,7 @@ function careerMenu() {
   const run = c.run;
   showMenu({
     title: 'Modo Carrera', className: 'wide',
-    header: () => `<div class="wallet">Temporada ${c.season + 1} · ${CUPS[c.cup].name}${run ? ` · carrera ${run.race + 1} de 3` : ''} &nbsp;|&nbsp; Títulos: <b>${c.titles}</b> &nbsp;|&nbsp; ` +
+    header: () => `<div class="wallet">Temporada ${c.season + 1} · ${CUPS[c.cup].name}${run ? ` · carrera ${run.race + 1} de ${CUPS[run.cup].tracks.length}` : ''} &nbsp;|&nbsp; Títulos: <b>${c.titles}</b> &nbsp;|&nbsp; ` +
       Array.from({ length: save.numPlayers }, (_, i) => `${pname(i)}: <b>${money(c.players[i].money)}</b>`).join(' · ') + '</div>' + cupThumbs(c.cup),
     items: [
       { label: run ? 'Continuar' : (c.round ? 'Siguiente copa' : 'Empezar'), hint: 'Pasarás por el taller antes de cada carrera', onAccept: () => { let r = c.run; if (!r) { r = c.run = newRun('career', c.cup); persist(); } else save.numPlayers = r.n; garage(0, () => nextRunRace(r), { career: true }, careerMenu); } },
@@ -254,25 +302,29 @@ function careerMenu() {
   });
 }
 function recordsMenu() {
-  let h = '<table class="res"><tr><th>Circuito</th><th>Mejor vuelta</th><th>Piloto</th><th>Vehículo</th><th>Fecha</th></tr>';
-  for (const t of TRACKS) { const r = rec(t.id); h += `<tr class="${r ? 'hum' : ''}"><td>${t.name}</td><td>${r ? fmtTime(r.t) : '--:--.--'}</td><td>${r ? r.name : ''}</td><td>${r && r.model >= 0 ? MODELS[r.model].name : ''}</td><td>${r ? r.date : ''}</td></tr>`; }
+  let h = '<table class="res"><tr><th>Circuito</th><th>Mejor vuelta</th><th>Piloto</th><th>Vehículo</th><th>Fecha</th><th>Contrarreloj</th></tr>';
+  for (const t of TRACKS) { const r = rec(t.id), g = getGhost(t.id); h += `<tr class="${r ? 'hum' : ''}"><td>${t.name}</td><td>${r ? fmtTime(r.t) : '--:--.--'}</td><td>${r ? r.name : ''}</td><td>${r && r.model >= 0 ? MODELS[r.model].name : ''}</td><td>${r ? r.date : ''}</td><td>${g ? fmtTime(g.t) : '--:--.--'}</td></tr>`; }
   h += '</table>';
-  showMenu({ title: 'Récords de vuelta', className: 'results', header: h, items: [
+  showMenu({ title: 'Récords de vuelta', subtitle: 'En carrera solo cuentan los coches sin mejoras.', className: 'results', header: h, items: [
     { label: 'Volver', onAccept: mainMenu },
-    { label: 'Borrar récords', onAccept: () => showMenu({ title: '¿Borrar todos los récords?', items: [{ label: 'No, volver', onAccept: recordsMenu }, { label: 'Sí, borrar', onAccept: () => { save.best = {}; persist(); recordsMenu(); } }], onBack: recordsMenu }) },
+    { label: 'Borrar récords', onAccept: () => showMenu({ title: '¿Borrar todos los récords?', items: [{ label: 'No, volver', onAccept: recordsMenu }, { label: 'Sí, borrar', onAccept: () => { save.best = {}; clearGhosts(); persist(); recordsMenu(); } }], onBack: recordsMenu }) },
   ], onBack: mainMenu });
 }
 function optionsMenu() {
   const s = save.settings;
+  const setQ = (d) => { const i = cyc(s.auto ? 0 : s.quality + 1, 4, d); s.auto = i === 0; if (i) s.quality = i - 1; else { s.autoLevel = null; perf.off = false; } persist(); world.setQuality(Q()); applyResolution(); };
+  const setT = () => { s.touch = s.touch === 'wheel' ? 'aim' : 'wheel'; setTouchMode(s.touch); persist(); };
   showMenu({
-    title: 'Opciones',
+    title: 'Opciones', className: 'dense',
     items: [
       lapsItem(), carsItem(), diffItem(), eventsItem(),
       { label: 'Estilo gráfico', value: () => s.retro ? 'Retro pixelado' : 'Moderno HD', hint: 'Retro: baja resolución con píxel gordo, como en los 90', onLeft: () => { s.retro = !s.retro; persist(); applyResolution(); }, onRight: () => { s.retro = !s.retro; persist(); applyResolution(); } },
-      { label: 'Calidad', value: () => ['Baja', 'Media', 'Alta'][s.quality], hint: 'Se aplica al cargar el siguiente circuito', onLeft: () => { s.quality = cyc(s.quality, 3, -1); persist(); applyResolution(); }, onRight: () => { s.quality = cyc(s.quality, 3, 1); persist(); applyResolution(); } },
+      { label: 'Calidad', value: () => { const n = ['Baja', 'Media', 'Alta']; return s.auto ? `Auto (${n[Q()]})` : n[s.quality]; }, hint: 'Auto: baja sola si el juego no va fluido. El detalle del terreno cambia en el siguiente circuito', onLeft: () => setQ(-1), onRight: () => setQ(1) },
+      ...(touchOn() ? [{ label: 'Control táctil', value: () => (s.touch === 'wheel' ? 'Volante' : 'Apuntar'), hint: 'Apuntar: el coche va hacia donde señalas. Volante: izquierda/derecha y botón de gas', onLeft: setT, onRight: setT }] : []),
       { label: 'Música', value: () => Math.round((s.music ?? 0.6) * 10), onLeft: () => { s.music = Math.max(0, (s.music ?? 0.6) - 0.1); sound.ensure(); music.setVolume(s.music); persist(); }, onRight: () => { s.music = Math.min(1, (s.music ?? 0.6) + 0.1); sound.ensure(); music.setVolume(s.music); persist(); } },
       { label: 'Volumen', value: () => Math.round(s.volume * 10), onLeft: () => { s.volume = Math.max(0, s.volume - 0.1); sound.ensure(); sound.setVolume(s.volume); persist(); }, onRight: () => { s.volume = Math.min(1, s.volume + 0.1); sound.ensure(); sound.setVolume(s.volume); persist(); } },
-      { label: 'Borrar todos los datos', hint: 'Pilotos, récords, coches desbloqueados y Modo Carrera', onAccept: () => showMenu({ title: '¿Borrar todo?', items: [{ label: 'No, volver', onAccept: optionsMenu }, { label: 'Sí, borrar todo', onAccept: () => { const st = save.settings; save = defaultSave(); save.settings = st; persist(); mainMenu(); } }], onBack: optionsMenu }) },
+      { label: 'Créditos', onAccept: creditsMenu },
+      { label: 'Borrar todos los datos', hint: 'Pilotos, récords, coches desbloqueados y Modo Carrera', onAccept: () => showMenu({ title: '¿Borrar todo?', items: [{ label: 'No, volver', onAccept: optionsMenu }, { label: 'Sí, borrar todo', onAccept: () => { const st = save.settings; clearGhosts(); save = defaultSave(); save.settings = st; persist(); mainMenu(); } }], onBack: optionsMenu }) },
       { label: 'Volver', onAccept: mainMenu },
     ], onBack: mainMenu,
   });
@@ -289,6 +341,7 @@ function nameEditor(p, back) {
     title: `Nombre · Jugador ${p + 1}`, header: () => `<div class="namebox">${name.replace(/ /g, '&nbsp;') || ''}<span class="caret">_</span></div><div class="nametip">⌨ Escribe con el teclado (Retroceso borra, Intro termina) &nbsp;·&nbsp; 🎮 o elige letra con el mando</div>`,
     items: [
       { label: 'Letra', value: () => `<b class="letter">${ABC[li] === ' ' ? '␣' : ABC[li]}</b>`, hint: 'Izquierda/derecha para elegir letra, aceptar para añadirla', onLeft: () => { li = cyc(li, ABC.length, -1); }, onRight: () => { li = cyc(li, ABC.length, 1); }, onAccept: () => { if (name.length >= 10) return false; name += ABC[li]; } },
+      ...(touchOn() ? [{ label: 'Escribir con el teclado', onAccept: () => { const v = window.prompt('Nombre del piloto (máx. 10 letras)', name); if (v !== null) { name = ''; for (const ch of v) type(ch); } } }] : []),
       { label: 'Borrar letra', onAccept: () => { if (!name) return false; name = name.slice(0, -1); } },
       { label: 'Listo', onAccept: finish },
     ], onBack: finish, footer: 'Ⓐ / Intro: aceptar &nbsp;·&nbsp; Ⓑ / Esc: terminar &nbsp;·&nbsp; máx. 10 caracteres',
@@ -301,9 +354,10 @@ const pips = (lvl, max) => '<span class="pips">' + Array.from({ length: max }, (
 const bar = (v) => { const n = Math.max(1, Math.min(6, Math.round(3.5 + (v - 1) * 12))); return pips(n, 6); };
 function garage(p, done, opt, cancel) {
   state = 'menu'; hudShow(false);
-  if (p >= save.numPlayers) { previewOn = false; done(); return; }
+  const n = opt.solo ? 1 : save.numPlayers;
+  if (p >= n) { previewOn = false; done(); return; }
   const pl = save.players[p], cp = save.career.players[p];
-  if (!pl.name && !pl.asked) { pl.asked = true; previewOn = false; nameEditor(p, () => garage(p, done, opt, cancel)); return; }
+  if (!pl.name && !pl.asked && !touchOn()) { pl.asked = true; previewOn = false; nameEditor(p, () => garage(p, done, opt, cancel)); return; }
   let view = pl.model; previewOn = true; showcase(p, view);
   const setView = (d) => { view = cyc(view, MODELS.length, d); if (unlocked(view)) { pl.model = view; persist(); } showcase(p, view); };
   const items = [
@@ -320,7 +374,7 @@ function garage(p, done, opt, cancel) {
     });
     items.push({ label: () => `Nitro <b class="nit">×${cp.nitro}</b>`, value: money(NITRO_PRICE), hint: 'Una carga de nitro (máx. 99)', onAccept: () => { if (cp.money < NITRO_PRICE || cp.nitro >= 99) return false; cp.money -= NITRO_PRICE; cp.nitro++; persist(); } });
   }
-  items.push({ label: p + 1 < save.numPlayers ? `Siguiente: ${pname(p + 1)}` : 'Listo', hint: () => unlocked(view) ? '' : `Ese vehículo está bloqueado: correrás con el ${MODELS[pl.model].name}`, onAccept: () => garage(p + 1, done, opt, cancel) });
+  items.push({ label: p + 1 < n ? `Siguiente: ${pname(p + 1)}` : 'Listo', hint: () => unlocked(view) ? '' : `Ese vehículo está bloqueado: correrás con el ${MODELS[pl.model].name}`, onAccept: () => garage(p + 1, done, opt, cancel) });
   showMenu({
     title: `${opt.career ? 'Taller' : 'Garaje'} · ${pname(p)}`, className: 'shop', header: opt.career ? () => `<div class="wallet">Dinero: <b>${money(cp.money)}</b></div>` : undefined,
     items, index: items.length - 1, onBack: () => (p > 0 ? garage(p - 1, done, opt, cancel) : (cancel || mainMenu)()),
@@ -338,7 +392,7 @@ function standings(run, lastCols) {
   let h = '<table class="res"><tr><th>Pos</th><th>Piloto</th><th>Puntos</th>' + (finished && career ? '<th>Premio de copa</th>' : '') + '</tr>';
   order.forEach((o, k) => { h += `<tr class="${hum[o.i] ? 'hum' : ''}"><td>${k + 1}º</td><td><span class="chip" style="background:${COLORS[lastCols[o.i]].css}"></span>${names[o.i]}</td><td>${o.pts}</td>${finished && career ? `<td>${hum[o.i] ? money(CUP_BONUS[k] || 0) : ''}</td>` : ''}</tr>`; });
   h += '</table>';
-  let items, title = `${CUPS[run.cup].name} · Clasificación tras la carrera ${run.race} de 3`;
+  let items, title = `${CUPS[run.cup].name} · Clasificación tras la carrera ${run.race} de ${CUPS[run.cup].tracks.length}`;
   if (!finished) {
     items = [career ? { label: 'Ir al taller', onAccept: () => garage(0, () => nextRunRace(run), { career: true }, toMenu) } : { label: 'Siguiente carrera', hint: () => TRACKS[trackIdx(CUPS[run.cup].tracks[run.race])].name, onAccept: () => nextRunRace(run) },
       { label: 'Salir al menú', hint: 'El progreso queda guardado', onAccept: toMenu }];
@@ -360,16 +414,17 @@ function standings(run, lastCols) {
   showMenu({ title, className: 'results', header: h, items });
 }
 
-function pauseMenu() {
-  state = 'paused'; if (sound.ctx) sound.ctx.suspend();
-  const resume = () => { hideMenu(); if (sound.ctx) sound.ctx.resume(); state = 'race'; };
-  showMenu({ title: 'Pausa', items: [
+function pauseMenu(note) {
+  touchRelease(); state = 'paused'; if (sound.ctx) sound.ctx.suspend();
+  const resume = () => { hideMenu(); if (sound.ctx) sound.ctx.resume(); state = 'race'; perf.reset(); };
+  showMenu({ title: 'Pausa', subtitle: note, items: [
     { label: 'Continuar', onAccept: resume },
-    { label: 'Reiniciar carrera', onAccept: () => { if (sound.ctx) sound.ctx.resume(); startRace(currentTrack, ctx); } },
+    { label: ctx.tt ? 'Empezar de nuevo' : 'Reiniciar carrera', onAccept: () => { if (sound.ctx) sound.ctx.resume(); startRace(currentTrack, ctx); } },
     { label: 'Salir al menú', hint: ctx.run ? 'La copa queda guardada en esta carrera' : '', onAccept: () => { if (sound.ctx) sound.ctx.resume(); toMenu(); } },
   ], onBack: resume });
 }
-function toMenu() { endTutorial(); previewOn = false; hideMenu(); loading(true, 'Cargando…'); setTimeout(() => { startDemo(); loading(false); mainMenu(); }, 40); }
+function hidden() { if (state === 'race') pauseMenu(); else if (sound.ctx) sound.ctx.suspend(); }
+function toMenu() { endTutorial(); ctx = { mode: 'quick' }; previewOn = false; hideMenu(); loading(true, 'Cargando…'); setTimeout(() => { startDemo(currentTrack); loading(false); mainMenu(); }, 40); }
 function resultsScreen() {
   const wasTut = !!ctx.tutorial; if (wasTut) { save.tutorialDone = true; endTutorial(); }
   state = 'results'; hudShow(false); music.play('menu', MENU_MIX, 2.5);
@@ -380,7 +435,7 @@ function resultsScreen() {
     if (run) run.points[t.index] += POINTS[r.place - 1] || 0;
     if (t.human) {
       if (career) { const cp = save.career.players[t.playerIndex]; cp.nitro = t.nitro; cp.money += t.earned + r.prize; }
-      if (t.bestLap && (!best || t.bestLap < best)) { best = t.bestLap; bestBy = t; }
+      if (t.bestLap && !Object.values(t.up).some(Boolean) && (!best || t.bestLap < best)) { best = t.bestLap; bestBy = t; }
     }
   }
   const id = TRACKS[currentTrack].id; let record = false;
@@ -403,10 +458,9 @@ function resultsScreen() {
 // mezcla dinámica: cuenta atrás (sin batería ni voz), carrera, últimas vueltas, eventos especiales
 // ---------------------------------------------------------------- tutorial guiado
 function startTutorial() {
-  if (!tutPrev) tutPrev = save.numPlayers; save.numPlayers = 1;
-  startRace(trackIdx('dunas'), { mode: 'quick', ai: makeAI(2), tutorial: true });
+  startRace(trackIdx('dunas'), { mode: 'quick', ai: makeAI(2), tutorial: true, solo: true });
 }
-function endTutorial() { if (tutPrev) { save.numPlayers = tutPrev; tutPrev = 0; } tut = null; tutShow(null); }
+function endTutorial() { tut = null; tutShow(null); }
 const TUT_STEPS = [
   { t: 'Acelera', s: () => `Mantén <b>${K.acc}</b> para arrancar`, need: 1.2, ok: (t) => t.ctl.throttle > 0.3 },
   { t: 'Gira', s: () => `Dirige con <b>${K.steer}</b>. Las vallas te frenan: mantente en la pista`, need: 0.6, ok: (t) => Math.abs(t.ctl.steer) > 0.2 && t.speed > 3 },
@@ -421,7 +475,7 @@ let K = {};
 function tutorialTick(dt) {
   if (!tut) return; const t = race.humans[0]; if (!t) return;
   const pad = padCount() > 0;
-  K = pad ? { acc: 'RT (o W / ↑)', steer: 'el stick izquierdo (o A/D)', brake: 'LT (o S / ↓)', nitro: 'X / RB (o Espacio)', reset: 'Y (o R)' } : { acc: 'W o ↑', steer: 'A/D o ←/→', brake: 'S o ↓', nitro: 'Espacio', reset: 'R' };
+  K = touchOn() && !pad ? (save.settings.touch === 'wheel' ? { acc: 'GAS', steer: 'la palanca izquierda', brake: 'FRENO', nitro: 'NITRO', reset: '↺' } : { acc: 'la palanca hacia donde quieras ir', steer: 'la palanca: el coche va hacia donde señalas', brake: 'FRENO', nitro: 'NITRO', reset: '↺' }) : pad ? { acc: 'RT (o W / ↑)', steer: 'el stick izquierdo (o A/D)', brake: 'LT (o S / ↓)', nitro: 'X / RB (o Espacio)', reset: 'Y (o R)' } : { acc: 'W o ↑', steer: 'A/D o ←/→', brake: 'S o ↓', nitro: 'Espacio', reset: 'R' };
   if (race.state === 'countdown') { tutShow('¡Prepárate!', 'La carrera está a punto de empezar', 0); return; }
   const st = TUT_STEPS[tut.i]; if (!st) return;
   tut.time = (tut.time || 0) + dt; if (st.ok(t)) tut.acc += dt;   // el progreso solo suma; si te atascas 15 s, el paso se da por bueno
@@ -441,16 +495,19 @@ function raceMusic(dt) {
 }
 function frame(ms) {
   requestAnimationFrame(frame);
-  const now = ms / 1000; const dt = Math.min(0.05, now - lastTime || 0.016); lastTime = now;
+  const now = ms / 1000, raw = now - lastTime || 0.016; const dt = Math.min(0.05, raw); lastTime = now;
   music.tick();
   const acts = pollUI(now);
   for (const a of acts) {
-    if (menuActive()) { sound.ensure(); menuInput(a, sound); }
-    else if (state === 'race' && a === 'pause') pauseMenu();
+    // en pausa el audio está suspendido a propósito: los menús no deben despertarlo
+    if (menuActive()) { const quiet = state === 'paused'; if (!quiet) sound.ensure(); menuInput(a === 'esc' || (a === 'pause' && quiet) ? 'back' : a, quiet ? null : sound); }
+    else if (state === 'race' && (a === 'pause' || a === 'esc')) pauseMenu();
   }
+  if (state === 'race') { const l = lostPlayer(); if (l >= 0 && race.humans.length > l) pauseMenu(`Se ha desconectado el mando de ${esc(pname(l))}. Vuelve a conectarlo para seguir.`); }
   if (race && state !== 'paused' && state !== 'loading') {
-    race.update(dt, save.numPlayers);
+    race.update(dt, nP());
     if (state === 'race') {
+      if (race.state === 'racing') perf.tick(raw); touchHud(race.humans[0]);
       hudT -= dt; if (hudT <= 0) { hudT = 0.08; hudUpdate(race, COLORS, TRACKS[currentTrack].name); }
       if (race.state === 'done') resultsScreen();
       else { raceMusic(dt); tutorialTick(dt); }
@@ -462,6 +519,7 @@ function frame(ms) {
     if (sh > 0) { const k = Math.min(1, sh) * 0.55; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k * 0.7; camera.position.z += (Math.random() - 0.5) * k * 0.5; }
     renderer.render(world.scene, camera);
     if (p0) camera.position.copy(p0);
+    if (oldWorld) { oldWorld.dispose(); oldWorld = null; }
     if (race && state === 'race') updateBoardTuck();
   }
   if (world && previewOn && preview && menuActive()) {
@@ -475,7 +533,9 @@ function frame(ms) {
 
 window.addEventListener('gamepadconnected', () => refreshMenu());
 window.addEventListener('gamepaddisconnected', () => refreshMenu());
-window.addEventListener('pointerdown', () => sound.ensure(), { once: true });
+window.addEventListener('pointerdown', () => { if (state !== 'paused') sound.ensure(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) hidden(); else if (state !== 'paused' && sound.ctx) sound.ctx.resume(); });
+initTouch(() => { if (state === 'race') pushUI('pause'); }); setTouchMode(save.settings.touch);
 
 // arranque
 loading(true, 'Cargando…');
@@ -485,8 +545,8 @@ Promise.all([loadDetail(), loadPaint()]).then(() => {
   requestAnimationFrame(frame);
 });
 window.__game = {
-  sim(sec) { for (let i = 0; i < sec * 60; i++) { race.update(1 / 60, save.numPlayers); if (tut) tutorialTick(1 / 60); } },
+  sim(sec) { for (let i = 0; i < sec * 60; i++) { race.update(1 / 60, nP()); if (tut) tutorialTick(1 / 60); } },
   view(x, y, z, tx, ty, tz) { camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); },
   preview(model, color) { const pl = save.players[0]; pl.name = pl.name || 'TEST'; pl.model = model; pl.color = color; save.unlocked = Object.keys(SPECIAL); garage(0, mainMenu, {}); },
-  get music() { return music; }, startTutorial, dbg: () => ({ musicKey, musicT, st: state }),  get race() { return race; }, get world() { return world; }, get state() { return state; }, get save() { return save; }, renderer, camera, TRACKS, startRace, PRIZES,
+  get music() { return music; }, startTutorial, get ctx() { return ctx; }, get Q() { return Q(); }, ttMenu, optionsMenu, devicesMenu, startTT: (i) => startRace(i, { mode: 'quick', ai: [], tt: true, solo: true }), dbg: () => ({ musicKey, musicT, st: state }),  get race() { return race; }, get world() { return world; }, get state() { return state; }, get save() { return save; }, renderer, camera, TRACKS, startRace, PRIZES,
 };

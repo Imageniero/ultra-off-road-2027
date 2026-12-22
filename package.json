@@ -1,11 +1,11 @@
 {
   "name": "ultra-off-road-2027",
-  "version": "0.9.12",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "esbuild src/main.js --loader:.jpg=dataurl --bundle --minify --format=iife --target=es2020 --outfile=dist/game.js",
     "dev": "esbuild src/main.js --loader:.jpg=dataurl --bundle --format=iife --target=es2020 --outfile=dist/game.js --sourcemap --servedir=. --serve=8123"
   },
-  "dependencies": { "three": "*", "esbuild": "*" }
+  "dependencies": { "three": "^0.187.0", "esbuild": "*" }
 }

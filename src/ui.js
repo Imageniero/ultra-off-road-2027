@@ -3,7 +3,7 @@ import imagenieroDj from './assets/imageniero_dj.jpg';
 import imagenieroCar from './assets/imageniero_car.jpg';
 // Interfaz DOM: menús navegables con mando/teclado y HUD de carrera.
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+export const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 export const money = (n) => '$' + Math.round(n).toLocaleString('es-ES');
 export const fmtTime = (t) => { if (!t) return '--:--.--'; const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + s.toFixed(2).padStart(5, '0'); };
 
@@ -15,7 +15,7 @@ css.textContent = `
   #fs { position: fixed; right: 1.2vw; bottom: 1.6vh; z-index: 50; width: 4.4vh; height: 4.4vh; min-width: 26px; min-height: 26px; padding: .7vh; border: 2px solid rgba(255,255,255,.7); border-radius: 8px; background: rgba(0,0,0,.45); color: #fff; opacity: .55; cursor: pointer; }
   #fs:hover { opacity: 1; background: #d0181c; } #fs svg { display: block; width: 100%; height: 100%; }
   .main .panel { width: min(41vw, 760px); }
-  #menu.main { align-items: flex-start; padding-top: 5vh; }
+  #menu.main { align-items: flex-start; padding-top: 3vh; } #menu.main .panel { overflow: visible; max-height: none; }
   .logo { width: max-content; }
   #menu.main .logo { margin-bottom: 2.6vh; } #menu.main .item { padding: .8vh 1.4vw; } #menu.main .items { gap: .4vh; }
   #dj { position: fixed; right: 2.4vw; bottom: 7vh; width: 20vw; border: 3px solid #fff; border-radius: 8px; box-shadow: 0 0 0 5px #d0181c, 0 0 40px rgba(64,255,224,.6); overflow: hidden; animation: djbeat .4403s ease-out infinite; pointer-events: none; }
@@ -80,6 +80,27 @@ css.textContent = `
   @keyframes evtin { from { transform: translateX(-50%) scale(1.5); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
   .stats { margin-top: .8vh; font-size: 1.6vh; line-height: 2.6vh; }
   .stats .pips { margin: 0 1vw 0 .3vw; }
+  .ar { font-style: normal; padding: .4vh .5vw; margin: -.4vh -.2vw; }
+  .dense .item { padding-top: .75vh; padding-bottom: .75vh; } .dense .items { gap: .35vh; }
+  .panel { max-height: 94vh; overflow-y: auto; scrollbar-width: thin; box-sizing: border-box; }
+  #board.tt { padding: 1.2vh 1.4vw; min-width: 13vw; } #board.tt .ttl { font-size: 1.7vh; color: #8d96aa; } #board.tt .ttc { font-size: 4.4vh; line-height: 1.15; } #board.tt .ttd { font-size: 3vh; } #board .good { color: #60f080; } #board .bad { color: #ff7060; } #board.tt .tts { font: 700 1.9vh/1.45 Arial, sans-serif; color: #cfd6e6; margin-top: .4vh; } #board.tt b { color: #60c0ff; }
+  #hud:not(.hidden) ~ #fs { bottom: 1.6vh; }
+  /* móvil y tableta: letra más grande, menú a dos columnas y HUD compacto */
+  body.touch #help { display: none; } body.touch.racing #fs { display: none; }
+  body.touch .panel { touch-action: pan-y; }
+  @media (orientation: landscape) {
+    body.touch #menu .item { font-size: 4.6vh; padding: 1.7vh 1.4vw; } body.touch #menu .item .val { font-size: 4.1vh; } body.touch .ar { padding: 1.7vh 1.6vw; margin: -1.7vh -.6vw; font-size: 5vh; }
+    body.touch h1 { font-size: 5vh; } body.touch .hint { font-size: 3.4vh; } body.touch .sub { font-size: 3.4vh; } body.touch .foot { display: none; }
+    body.touch #menu.menu { padding-left: env(safe-area-inset-left); } body.touch #menu.main { padding: 3vh 0 0 calc(env(safe-area-inset-left) + 3vw); } body.touch .main .panel { width: 60vw; padding: 1vh 0; }
+    body.touch #menu.main .items { display: grid; grid-template-columns: 1fr 1fr; gap: .6vh 1vw; } body.touch #menu.main .item { background: rgba(10,12,22,.66); padding: 2vh 1.1vw; font-size: 3.9vh; } body.touch #menu.main .item.sel { background: linear-gradient(90deg, #d0181c, #f07010); }
+    body.touch #menu.main .logo { margin-bottom: 1.6vh; } body.touch .logo .l0 { font-size: 3vh; margin-bottom: .6vh; padding: .2vh 1vw; } body.touch .logo .l1 { font-size: 4.6vh; } body.touch .logo .l2 { font-size: 9vh; -webkit-text-stroke-width: 2px; } body.touch .logo .l3 { font-size: 4.6vh; }
+    body.touch #menu .mascot { z-index: -1; height: 72vh; } body.touch .main .hint { font-size: 2.9vh; height: 8vh; margin-top: 1.8vh; }
+    body.touch svg.thumb { width: 34vh; } body.touch .legend { font-size: 2.6vh; } body.touch table.res { font-size: 3.4vh; } body.touch table.res th { font-size: 2.6vh; } body.touch .record, body.touch .wallet { font-size: 3.6vh; } body.touch .stats { font-size: 2.8vh; line-height: 4.4vh; } body.touch .shop .panel { width: 58vw; }
+    body.touch .cuprow svg.thumb { width: 24vh; } body.touch .cuprow div { font-size: 2.6vh; }
+    body.touch table.board { font-size: 2.9vh; } body.touch table.board td { padding: .1vh .5vw; } body.touch table.board th { display: none; } body.touch table.board .nit, body.touch table.board .cash { display: none; } body.touch .jtag { font-size: 2.3vh; }
+    body.touch #board { left: calc(env(safe-area-inset-left) + 1vw); } body.touch #board.tt .ttl, body.touch #board.tt .tts { font-size: 2.9vh; } body.touch #board.tt .ttc { font-size: 6vh; } body.touch #board.tt .ttd { font-size: 4.4vh; }
+    body.touch #tut { bottom: auto; top: 3vh; } body.touch #tut .ts { font-size: 3.2vh; } body.touch #tut .tt2 { font-size: 4vh; } body.touch #tut .tk { display: none; } body.touch #evt .es { font-size: 2.8vh; } body.touch #dj { right: auto; left: 40vw; bottom: 3vh; width: 18vw; }
+  }
 `;
 document.head.appendChild(css);
 // botón de pantalla completa (esquina inferior derecha; también F11)
@@ -87,6 +108,7 @@ document.head.appendChild(css);
   const fs = document.createElement('button'); fs.id = 'fs'; fs.title = 'Pantalla completa (F11)'; fs.tabIndex = -1;
   fs.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"/></svg>';
   fs.addEventListener('click', () => { fs.blur(); if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); });
+  if (!document.documentElement.requestFullscreen) fs.style.display = 'none';
   const add = () => document.body.appendChild(fs); if (document.body) add(); else window.addEventListener('DOMContentLoaded', add);
 }
 
@@ -94,10 +116,10 @@ let current = null;
 
 // items: {label, value, hint, disabled, onAccept, onLeft, onRight, html}
 export function showMenu(spec) {
-  current = spec; spec.index = spec.index ?? Math.max(0, spec.items.findIndex((i) => !i.disabled));
+  document.body.classList.add('menuon'); current = spec; spec.index = spec.index ?? Math.max(0, spec.items.findIndex((i) => !i.disabled));
   render();
 }
-export function hideMenu() { current = null; $('menu').className = 'hidden'; $('menu').innerHTML = ''; }
+export function hideMenu() { document.body.classList.remove('menuon'); current = null; $('menu').className = 'hidden'; $('menu').innerHTML = ''; }
 export function menuActive() { return !!current; }
 export function refreshMenu() { if (current) render(); }
 
@@ -115,7 +137,7 @@ function render() {
     const label = typeof it.label === 'function' ? it.label() : it.label;
     const dis = typeof it.disabled === 'function' ? it.disabled() : it.disabled;
     h += `<div class="item${i === s.index ? ' sel' : ''}${dis ? ' dis' : ''}" data-i="${i}"><span class="lab">${label}</span>` +
-      (val !== undefined ? `<span class="val">${(it.onLeft ? '◀ ' : '')}${val}${(it.onRight ? ' ▶' : '')}</span>` : '') + '</div>';
+      (val !== undefined ? `<span class="val">${(it.onLeft ? '<i class="ar" data-d="left">◀</i> ' : '')}${val}${(it.onRight ? ' <i class="ar" data-d="right">▶</i>' : '')}</span>` : '') + '</div>';
   });
   h += '</div>';
   const it = s.items[s.index]; const hint = it && (typeof it.hint === 'function' ? it.hint() : it.hint);
@@ -123,10 +145,11 @@ function render() {
   h += `<div class="foot">${s.footer || 'Ⓐ / Intro: aceptar &nbsp;·&nbsp; Ⓑ / Esc: atrás &nbsp;·&nbsp; ✚ / flechas: mover'}</div></div>`;
   if (s.logo) h += `<div class="chk"></div><div class="mascot"><img src="${imagenieroCar}" alt="Imageniero"></div>`;
   else if (s.mascot) h += `<div class="mascot small"><img src="${imagenieroCar}" alt="Imageniero"></div>`;
-  el.innerHTML = h;
+  const old = el.querySelector('.panel'), top = old && el.dataset.t === (s.title || '') ? old.scrollTop : 0;
+  el.innerHTML = h; el.dataset.t = s.title || ''; el.querySelector('.panel').scrollTop = top;
   el.querySelectorAll('.item').forEach((n) => {
-    n.onmouseenter = () => { const i = +n.dataset.i; if (current && current.index !== i) { current.index = i; render(); } };
-    n.onclick = () => { if (!current) return; current.index = +n.dataset.i; menuInput('accept'); };
+    n.onpointerenter = (e) => { if (e.pointerType !== 'mouse') return; const i = +n.dataset.i; if (current && current.index !== i) { current.index = i; render(); } };
+    n.onclick = (e) => { if (!current) return; current.index = +n.dataset.i; const a = e.target.closest && e.target.closest('.ar'); menuInput(a ? a.dataset.d : 'accept'); };
   });
 }
 
@@ -153,8 +176,8 @@ export function tutShow(title, sub, prog) {
   const k = title + '|' + sub; if (el.dataset.k !== k) { el.dataset.k = k; el.innerHTML = `<div class="tk">TUTORIAL</div><div class="tt2">${title}</div><div class="ts">${sub}</div><div class="tb"><i></i></div>`; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; }
   el.style.display = 'block'; el.querySelector('i').style.width = Math.round((prog || 0) * 100) + '%';
 }
-export function hudShow(v) { $('hud').className = v ? '' : 'hidden'; }
-export function hudUpdate(race, COLORS, trackName) {
+export function hudShow(v) { $('hud').className = v ? '' : 'hidden'; document.body.classList.toggle('racing', !!v); }
+function hudBoard(race, COLORS) {
   let h = '<table class="board"><tr><th></th><th>POS</th><th>VUELTA</th><th>NITRO</th><th></th></tr>';
   for (const t of race.trucks) {
     const c = COLORS[t.colorIdx].css;
@@ -162,6 +185,14 @@ export function hudUpdate(race, COLORS, trackName) {
   }
   h += '</table>';
   $('board').innerHTML = h;
+}
+function hudTT(race) {
+  const t = race.humans[0], g = race.tt, d = g.delta; const cur = race.time - t.lapStart;
+  $('board').innerHTML = `<div class="ttl">VUELTA ${t.lap + 1}</div><div class="ttc">${fmtTime(cur)}</div><div class="ttd ${d === null ? '' : d <= 0 ? 'good' : 'bad'}">${d === null ? '&nbsp;' : (d <= 0 ? '−' : '+') + Math.abs(d).toFixed(2)}</div><div class="tts">Última ${fmtTime(g.last)}<br>Fantasma ${g.best ? fmtTime(g.best.t) : '--:--.--'}<br>Nitros <b>${t.nitro}</b></div>`;
+}
+export function hudUpdate(race, COLORS, trackName) {
+  $('board').classList.toggle('tt', !!race.tt);
+  if (race.tt) { hudTT(race); } else hudBoard(race, COLORS);
   $('timer').innerHTML = `<div class="tn">${esc(trackName)}</div><div class="tt">${fmtTime(race.time)}</div>`;
   const big = $('big');
   if (race.messageT > 0) { if (big.textContent !== race.message) { big.textContent = race.message; big.className = 'pop'; void big.offsetWidth; big.className = 'pop go'; } }
@@ -176,6 +207,6 @@ export function hudUpdate(race, COLORS, trackName) {
   const dv = race.djShow > 0.05; if (dv && dj.style.display === 'none') dj.style.display = 'block'; else if (!dv && dj.style.display !== 'none') dj.style.display = 'none';
   if (dv) dj.style.opacity = Math.min(1, race.djShow);
   const wrong = race.humans.some((t) => t.wrong > 0.8 && !t.finished);
-  $('warn').textContent = wrong ? '¡SENTIDO CONTRARIO!' : '';
+  $('warn').textContent = wrong ? '¡SENTIDO CONTRARIO!' : race.hurry > 0 && race.state === 'racing' ? `La carrera termina en ${Math.ceil(race.hurry)} s` : '';
 }
 export function loading(v, text) { $('loading').className = v ? '' : 'hidden'; if (text) $('loadtext').textContent = text; }

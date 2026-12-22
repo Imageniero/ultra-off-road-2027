@@ -172,6 +172,21 @@ export async function loadPaint() {
   try { const img = new Image(); img.src = paintUrl; await img.decode(); paintTex = new THREE.Texture(img); paintTex.colorSpace = THREE.SRGBColorSpace; paintTex.anisotropy = 8; paintTex.needsUpdate = true; } catch (e) { paintTex = null; }
 }
 
+// funde las piezas fijas de la carrocería en una malla por material (muchas menos órdenes de dibujo); la geometría se comparte entre coches del mismo modelo
+const baked = {};
+function bake(chassis, key, own, skip) {
+  chassis.updateMatrixWorld(true); const inv = chassis.matrixWorld.clone().invert(), by = new Map(), list = [];
+  chassis.traverse((o) => { if (o.isMesh && !skip.includes(o)) list.push(o); });
+  for (const o of list) { if (!by.has(o.material)) by.set(o.material, []); by.get(o.material).push(o); }
+  for (const [mat, ms] of by) {
+    const k = key + '|' + (own.get(mat) || mat.uuid);
+    if (!baked[k]) baked[k] = mergeGeometries(ms.map((o) => { const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); for (const a in g.attributes) if (!['position', 'normal', 'uv'].includes(a)) g.deleteAttribute(a); g.clearGroups(); return g.applyMatrix4(inv.clone().multiply(o.matrixWorld)); }));
+    const one = new THREE.Mesh(baked[k], mat); one.castShadow = ms[0].castShadow; one.userData.baked = true; chassis.add(one);
+  }
+  for (const o of list) o.parent.remove(o);
+}
+let warm = false;   // el primer coche no libera sus materiales: así la tarjeta conserva los shaders ya compilados
+
 export function buildTruckMesh(colorHex, colorIdx = 0, number = 1, modelIdx = 0) {
   const s = sharedAssets(); const m = MODELS[modelIdx % MODELS.length]; const g = modelGeo(m);
   const root = new THREE.Group();
@@ -245,6 +260,7 @@ export function buildTruckMesh(colorHex, colorIdx = 0, number = 1, modelIdx = 0)
   }
   const flames = [];
   for (const sx of [-0.5, 0.5]) { const f = new THREE.Mesh(s.flame, s.flameMat); f.position.set(sx, 0.75, rear[0] - 0.15); f.visible = false; chassis.add(f); flames.push(f); }
+  bake(chassis, m.key, new Map([[paint, 'paint'], ...mats.map((x, i) => [x, 'd' + i])]), flames);
   return { root, chassis, wheels, flames, paint, mats, wheelR: m.wheelR };
 }
 
@@ -448,7 +464,7 @@ export class Truck {
     for (const f of m.flames) { f.visible = b; if (b) f.scale.set(1 + Math.random() * 0.3, 1 + Math.random() * 0.3, 0.8 + Math.random() * 0.7); }
     if (this.marker) { this.marker.position.set(this.x, this.y + 4.6 + Math.sin(time * 5) * 0.15, this.z); }
   }
-  dispose() { this.world.scene.remove(this.mesh.root); this.mesh.paint.dispose(); for (const m of this.mesh.mats) { m.map.dispose(); m.dispose(); } if (this.marker) { this.world.scene.remove(this.marker); this.marker.material.map.dispose(); this.marker.material.dispose(); } }
+  dispose() { this.world.scene.remove(this.mesh.root); if (this.marker) { this.world.scene.remove(this.marker); this.marker.material.map.dispose(); this.marker.material.dispose(); } if (!warm) { warm = true; return; } this.mesh.paint.dispose(); for (const m of this.mesh.mats) { m.map.dispose(); m.dispose(); } }
 }
 
 // colisiones entre camionetas (círculos)

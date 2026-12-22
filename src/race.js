@@ -27,6 +27,7 @@ export class Race {
     if (sound && !this.demo) sound.startEngines(this.trucks.length);
     this.message = ''; this.messageT = 0; this.shake = 0; this.eventBanner = null; this.djShow = 0; this.obstacles = []; this.lastPlayers = 1;
     this.events = this.demo ? null : new Events(this);
+    this.hurry = 0; this.tt = cfg.tt ? cfg.tt(world) : null;   // tt: contrarreloj con fantasma
     for (const t of this.trucks) t.updateVisual(0.016, 0);
   }
   buildPickupAssets() {
@@ -90,7 +91,7 @@ export class Race {
     // controles
     for (const t of this.trucks) {
       t.obst = this.obstacles;
-      if (t.human && !this.cfg.autopilot) { t.ctl = playerControl(t.playerIndex, players); t.ctl.steer = -t.ctl.steer; } else aiControl(t, this.trucks, this.clock);
+      if (t.human && !this.cfg.autopilot) { t.ctl = playerControl(t.playerIndex, players, t); t.ctl.steer = -t.ctl.steer; } else aiControl(t, this.trucks, this.clock);
     }
     // goma elástica suave: la IA que se escapa afloja y la que se descuelga aprieta
     if (this.humans.length && !this.demo) {
@@ -103,9 +104,13 @@ export class Race {
       for (const t of this.trucks) t.step(STEP, this.time, racing);
       collideTrucks(this.trucks);
       if (racing) for (const t of this.trucks) this.checkLap(t);
+      if (racing && this.tt) this.tt.sample(this.humans[0], this.time);
     }
+    if (racing && this.tt) this.tt.update(this.humans[0], this.time);
+    // varios jugadores: cuando llega el primero, los demás tienen 30 s para terminar
+    if (this.hurry > 0 && this.state === 'racing') { this.hurry -= dt; if (this.hurry <= 0) { this.state = 'ending'; this.endTimer = 2; this.setMessage('¡TIEMPO!', 2); } }
     // objetos
-    if (racing && !this.demo) {
+    if (racing && !this.demo && !this.tt) {
       this.pickupTimer -= dt; if (this.pickupTimer <= 0 && this.pickups.length < 2 + this.trucks.length / 2) { this.spawnPickup(); this.pickupTimer = (2.2 + Math.random() * 2.5) * (4 / this.trucks.length + 0.5); }
     }
     for (let i = this.pickups.length - 1; i >= 0; i--) {
@@ -138,8 +143,8 @@ export class Race {
           else this.particles.emit(bx, t.y + 0.3, bz, -t.vx * 0.1 + (Math.random() - 0.5) * 1.5, 0.8 + Math.random(), -t.vz * 0.1 + (Math.random() - 0.5) * 1.5, this.dustColor, 1.0 + Math.random() * 0.6, 0.9 + Math.random() * 0.6, 0.34, 2.4);
         }
       }
-      if (t.slowT > 0 && Math.random() < 0.5) this.particles.emit(t.x + (Math.random() - 0.5) * 2, t.y + 1.5, t.z + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 4, 3, (Math.random() - 0.5) * 4, this.sparkColor, 0.35, 0.3, 1, -1);
-      if (t.boost > 0) this.particles.emit(t.x - fx * 2.6, t.y + 0.8, t.z - fz * 2.6, -fx * 6 + (Math.random() - 0.5) * 2, Math.random() * 2, -fz * 6 + (Math.random() - 0.5) * 2, this.flameColor, 0.7, 0.3, 0.8, 1);
+      if (t.slowT > 0 && Math.random() < 30 * dt) this.particles.emit(t.x + (Math.random() - 0.5) * 2, t.y + 1.5, t.z + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 4, 3, (Math.random() - 0.5) * 4, this.sparkColor, 0.35, 0.3, 1, -1);
+      if (t.boost > 0 && Math.random() < 60 * dt) this.particles.emit(t.x - fx * 2.6, t.y + 0.8, t.z - fz * 2.6, -fx * 6 + (Math.random() - 0.5) * 2, Math.random() * 2, -fz * 6 + (Math.random() - 0.5) * 2, this.flameColor, 0.7, 0.3, 0.8, 1);
       for (const ev of t.events) {
         if (ev === 'splash') {
           // entrada en la charca: corona de agua + rociada hacia delante
@@ -179,12 +184,13 @@ export class Race {
     const lap = Math.floor(t.progress / N);
     if (lap > t.lap) {
       t.lap = lap;
-      if (lap >= 1) { const lt = this.time - t.lapStart; t.lastLap = lt; if (!t.bestLap || lt < t.bestLap) t.bestLap = lt; }
+      if (lap >= 1) { const lt = this.time - t.lapStart; t.lastLap = lt; if (!t.bestLap || lt < t.bestLap) t.bestLap = lt; if (this.tt && t.human) { this.tt.lap(t, lt); t.nitro = this.cfg.ttNitro; } }
       t.lapStart = this.time;
       if (lap >= this.laps && !t.finished && !this.demo) {
         t.finished = true; t.finishTime = this.time; this.finishOrder.push(t);
         if (t.human) { this.sound && this.sound.ok(); if (this.humans.length === 1) this.setMessage('¡META!', 2.5); }
         if (this.humans.every((h) => h.finished) && this.state === 'racing') { this.state = 'ending'; this.endTimer = 2.5; }
+        else if (t.human && this.humans.length > 1 && !this.hurry) this.hurry = 30;
       } else if (t.human && lap >= 1 && lap === this.laps - 1 && this.humans.length === 1) this.setMessage('¡ÚLTIMA VUELTA!', 1.6);
     }
   }
@@ -197,7 +203,7 @@ export class Race {
     });
   }
   dispose() {
-    if (this.events) this.events.dispose();
+    if (this.events) this.events.dispose(); if (this.tt) this.tt.dispose();
     this.sound && this.sound.stopEngines();
     for (const t of this.trucks) t.dispose();
     for (const p of this.pickups) this.world.scene.remove(p.mesh);

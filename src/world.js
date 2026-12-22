@@ -106,10 +106,9 @@ function makeTerrainTexture(track, field, quality) {
     }
   }
   ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  return tex;
+  return cv;
 }
+function canvasTexture(cv) { const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; return tex; }
 
 function makeBumpTexture() {
   const S = 256; const cv = document.createElement('canvas'); cv.width = cv.height = S;
@@ -242,16 +241,20 @@ function decorGeometries() {
   return G;
 }
 
+// lo que más tarda en calcularse se guarda para los últimos circuitos visitados
+const geoCache = new Map(), texCache = new Map(); let envTex = null, bumpTex = null, rippleTex = null;
+function cached(map, key, max, make) { let v = map.get(key); if (v) map.delete(key); else v = make(); map.set(key, v); while (map.size > max) map.delete(map.keys().next().value); return v; }
+
 export function createWorld(def, renderer, quality = 2) {
   const th = def.theme;
-  const track = buildTrack(def);
-  const field = buildField(track);
+  const base = cached(geoCache, def.id, 11, () => { const track = buildTrack(def); return { track, field: buildField(track) }; });
+  const track = base.track, field = { ...base.field, height: base.field.height.slice() };   // copia: los meteoritos deforman el terreno
   const scene = new THREE.Scene();
   const disposables = [];
   const D = (o) => { disposables.push(o); return o; };
   scene.background = D(skyTexture(th.sky[0], th.sky[1]));
-  const pm = new THREE.PMREMGenerator(renderer);
-  scene.environment = D(pm.fromScene(new RoomEnvironment(), 0.04).texture); pm.dispose();
+  if (!envTex) { const pm = new THREE.PMREMGenerator(renderer); envTex = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); }
+  scene.environment = envTex;
   scene.environmentIntensity = th.night ? 0.25 : 0.55;
 
   // y opcional: con puente, elige la capa (cubierta o suelo) según la altura de quien pregunta
@@ -270,7 +273,7 @@ export function createWorld(def, renderer, quality = 2) {
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setY(i, field.height[i]);
   geo.computeVertexNormals();
-  const terrainMat = D(new THREE.MeshStandardMaterial({ map: D(makeTerrainTexture(track, field, quality)), bumpMap: D(makeBumpTexture()), bumpScale: 0.9, roughness: 0.95, metalness: 0 }));
+  const terrainMat = D(new THREE.MeshStandardMaterial({ map: D(canvasTexture(cached(texCache, def.id + quality, 4, () => makeTerrainTexture(track, base.field, quality)))), bumpMap: bumpTex || (bumpTex = makeBumpTexture()), bumpScale: 0.9, roughness: 0.95, metalness: 0 }));
   const terrain = new THREE.Mesh(geo, terrainMat);
   terrain.receiveShadow = true; terrain.castShadow = quality >= 1;
   scene.add(terrain);
@@ -438,7 +441,7 @@ export function createWorld(def, renderer, quality = 2) {
   }
 
   // --- charcas: contorno irregular, reflejos y ondas animadas ---
-  const ripple = D(rippleTexture());
+  const ripple = rippleTex || (rippleTex = rippleTexture());
   const waterMat = D(new THREE.MeshPhysicalMaterial({ color: th.water, roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.82, normalMap: ripple, normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 2.2, clearcoat: 1, clearcoatRoughness: 0.02 }));
   const puddles = [];
   (def.puddles || []).forEach((p, pi) => {
@@ -529,14 +532,15 @@ export function createWorld(def, renderer, quality = 2) {
   const sun = new THREE.DirectionalLight(th.sun, th.sunI);
   const sd = new THREE.Vector3(...th.sunDir).normalize();
   sun.position.copy(sd).multiplyScalar(120); sun.target.position.set(0, 0, 0); scene.add(sun.target);
-  if (quality >= 1) {
-    sun.castShadow = true; const S = quality >= 2 ? 4096 : 2048; sun.shadow.mapSize.set(S, S);
+  const setQuality = (q) => { const S = q >= 2 ? 4096 : 2048; terrain.castShadow = sun.castShadow = q >= 1; if (sun.shadow.mapSize.x !== S) { sun.shadow.mapSize.set(S, S); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } } };
+  setQuality(quality);
+  {
     const c = sun.shadow.camera; c.left = -80; c.right = 80; c.top = 62; c.bottom = -62; c.near = 20; c.far = 260; sun.shadow.bias = -0.0015; sun.shadow.normalBias = 0.35;
   }
   scene.add(sun);
 
   function dispose() {
-    scene.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
+    scene.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     for (const d of disposables) d.dispose && d.dispose();
   }
   // clima: 0 = sol, 1 = tormenta (oscurece, moja el suelo); flash = destello de relámpago
@@ -550,7 +554,7 @@ export function createWorld(def, renderer, quality = 2) {
     terrainMat.color.setScalar(1 - 0.3 * k); terrainMat.roughness = 0.95 - 0.32 * k;
   };
   const setHaze = (k, hex) => { if (k <= 0.01) return; if (!scene.fog) scene.fog = new THREE.Fog(hex, 90, 700); scene.fog.color.setHex(hex); scene.fog.near = 80 - 45 * k; scene.fog.far = 700 - 440 * k; };
-  return { scene, track, field, heightAt, puddles, craters, crater, def, dispose, update, setWeather, setHaze, mark, get weather() { return weather; } };
+  return { scene, track, field, heightAt, puddles, craters, crater, def, dispose, update, setQuality, setWeather, setHaze, mark, get weather() { return weather; } };
 }
 
 // Cámara fija que encuadra todo el estadio

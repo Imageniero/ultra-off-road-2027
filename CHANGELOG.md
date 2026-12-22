@@ -43,3 +43,15 @@ Menú "Tutorial" (★ hasta completarlo): 2 vueltas en el Óvalo de las Dunas, s
 - Portada: nuevo retrato de Imageniero al volante (ComfyUI, RealVisXL + inpaint) pegado al título.
 - Meteoritos: dejan hoyos reales en el terreno (del color de la tierra de cada circuito) que hacen botar y frenan.
 - Imageniero DJ: aparece en su mesa de mezclas con animación (scratch, cabeceo, luces, platos, ecualizador).
+
+## v1.0.0
+- **Contrarreloj con coche fantasma**: solo contra tu mejor vuelta, con la diferencia en directo. Un fantasma por circuito; los tiempos salen en Récords.
+- **Controles táctiles** para móvil y tableta: palanca para apuntar hacia donde quieres ir (o modo volante + gas en Opciones), freno, nitro, recolocar y pausa. Menús y marcador adaptados.
+- **Jugadores y controles**: elige qué mando o teclado lleva cada jugador (menú principal → Jugadores → aceptar).
+- Cada mando conserva su jugador aunque otro se desconecte; si se cae uno, la carrera se pausa con un aviso.
+- Esc, P y Start ponen y quitan la pausa. El juego se pausa solo al cambiar de pestaña.
+- Con varios jugadores, cuando llega el primero los demás tienen 30 s para terminar.
+- Las copas muestran su número real de carreras. Los récords de vuelta solo cuentan coches sin mejoras.
+- Arranque más rápido (la música se carga en segundo plano), circuitos ya visitados guardados en memoria y menos de la mitad de órdenes de dibujo.
+- Calidad automática: baja sola si el juego no va fluido.
+- `node tools/test_v1.mjs`: pruebas automáticas.
