@@ -1,5 +1,5 @@
 // Controles táctiles: palanca flotante a la izquierda y botones a la derecha.
-// Modo «apuntar»: el coche va hacia donde señala la palanca (y acelera solo). Modo «volante»: izquierda/derecha + botón de gas.
+// Modo «apuntar»: el coche va hacia donde señala la palanca ; cuanto más la inclinas, más acelera, y GAS da el máximo. Modo «volante»: izquierda/derecha + GAS.
 const css = document.createElement('style');
 css.textContent = `
   html, body { touch-action: none; overscroll-behavior: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
@@ -13,9 +13,8 @@ css.textContent = `
   .tb-btn.on { opacity: 1; filter: brightness(1.35); transform: scale(.95); }
   #tnitro { right: calc(env(safe-area-inset-right) + 3vw); bottom: 34vh; width: 23vh; height: 23vh; background: rgba(30,120,240,.75); }
   #tnitro b { font-size: 4.6vh; color: #ffe680; }
-  #tbrake { right: calc(env(safe-area-inset-right) + 3vw + 21vh); bottom: 12vh; width: 21vh; height: 21vh; background: rgba(208,24,28,.72); }
+  #tbrake { right: calc(env(safe-area-inset-right) + 3vw + 27vh); bottom: 7vh; width: 21vh; height: 21vh; background: rgba(208,24,28,.72); }
   #tgas { right: calc(env(safe-area-inset-right) + 3vw); bottom: 7vh; width: 25vh; height: 25vh; background: rgba(24,160,64,.78); }
-  #touch:not(.wheel) #tgas { display: none; } #touch:not(.wheel) #tnitro { bottom: 30vh; } #touch:not(.wheel) #tbrake { bottom: 7vh; right: calc(env(safe-area-inset-right) + 3vw + 14vh); }
   #tpause, #treset { width: 12vh; height: 12vh; top: 13vh; background: rgba(10,12,22,.7); font-size: 4.4vh; }
   #tpause { right: calc(env(safe-area-inset-right) + 2vw); } #treset { right: calc(env(safe-area-inset-right) + 2vw + 15vh); }
   #rotate { display: none; position: fixed; inset: 0; z-index: 60; background: rgba(8,10,20,.94); color: #f4cc20; align-items: center; justify-content: center; flex-direction: column; text-align: center; font-size: 6vw; gap: 3vh; }
@@ -65,14 +64,14 @@ export function touchHud(truck) { if (on && nitroEl && truck && nitroEl.textCont
 
 // steer: + = derecha (igual que teclado y mando)
 export function touchCtl(truck) {
-  const c = { steer: 0, throttle: 0, brake: st.brake ? 1 : 0, nitro: st.nitro, reset: st.reset };
+  const c = { steer: 0, throttle: st.gas && !st.brake ? 1 : 0, brake: st.brake ? 1 : 0, nitro: st.nitro, reset: st.reset };
   if (!on) return { steer: 0, throttle: 0, brake: 0, nitro: false, reset: false };
   const mag = Math.hypot(st.x, st.y);
-  if (mode === 'wheel') { c.steer = Math.abs(st.x) < 0.12 ? 0 : Math.max(-1, Math.min(1, st.x * 1.25)); c.throttle = st.gas ? 1 : 0; }
-  else if (st.stick && mag > 0.25 && truck) {
+  if (mode === 'wheel') { c.steer = Math.abs(st.x) < 0.12 ? 0 : Math.max(-1, Math.min(1, st.x * 1.25)); }
+  else if (st.stick && mag > (st.gas ? 0.12 : 0.25) && truck) {
     // la cámara es fija: derecha de la pantalla = +x, abajo = +z
     let want = Math.atan2(st.x, st.y) - truck.heading; while (want > Math.PI) want -= 2 * Math.PI; while (want < -Math.PI) want += 2 * Math.PI;
-    c.steer = -Math.max(-1, Math.min(1, want * 2.6)); c.throttle = st.brake ? 0 : Math.min(1, mag * 1.3);
+    c.steer = -Math.max(-1, Math.min(1, want * 2.6)); if (!st.brake && !st.gas) c.throttle = Math.min(1, mag * 1.3);
   }
   return c;
 }

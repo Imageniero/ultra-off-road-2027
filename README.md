@@ -33,7 +33,7 @@ Un homenaje en 3D a los arcades de carreras off-road de toda la vida: vista ceni
 | Recolocar | R | Y |
 | Pausa | Esc | Start |
 
-En el móvil: palanca a la izquierda (el coche va hacia donde señalas) y botones de nitro y freno a la derecha. En *Opciones → Control táctil* puedes cambiar a volante + gas.
+En el móvil: palanca a la izquierda (el coche va hacia donde señalas) y botones de gas, freno y nitro a la derecha. En *Opciones → Control táctil* puedes cambiar a volante.
 
 ## Jugar en local
 Abre `index.html` con doble clic (o sirve la carpeta con cualquier servidor estático). No hace falta instalar nada.

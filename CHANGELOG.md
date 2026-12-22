@@ -55,3 +55,6 @@ Menú "Tutorial" (★ hasta completarlo): 2 vueltas en el Óvalo de las Dunas, s
 - Arranque más rápido (la música se carga en segundo plano), circuitos ya visitados guardados en memoria y menos de la mitad de órdenes de dibujo.
 - Calidad automática: baja sola si el juego no va fluido.
 - `node tools/test_v1.mjs`: pruebas automáticas.
+
+## v1.0.1
+- Táctil: botón GAS a la derecha del freno también en modo apuntar. Da el acelerador a fondo; la palanca sola sigue dosificando.

@@ -13,7 +13,7 @@ import { GhostRun, getGhost, clearGhosts } from './ghost.js';
 import { Music, MENU_MIX, FIN_MIX, trackMusic } from './music.js';
 import { esc, tutShow, showMenu, hideMenu, menuActive, menuInput, refreshMenu, hudShow, hudUpdate, loading, money, fmtTime } from './ui.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const SAVE_KEY = 'ultra-offroad-2027-save';
 const params = new URLSearchParams(location.search);
 
@@ -320,7 +320,7 @@ function optionsMenu() {
       lapsItem(), carsItem(), diffItem(), eventsItem(),
       { label: 'Estilo gráfico', value: () => s.retro ? 'Retro pixelado' : 'Moderno HD', hint: 'Retro: baja resolución con píxel gordo, como en los 90', onLeft: () => { s.retro = !s.retro; persist(); applyResolution(); }, onRight: () => { s.retro = !s.retro; persist(); applyResolution(); } },
       { label: 'Calidad', value: () => { const n = ['Baja', 'Media', 'Alta']; return s.auto ? `Auto (${n[Q()]})` : n[s.quality]; }, hint: 'Auto: baja sola si el juego no va fluido. El detalle del terreno cambia en el siguiente circuito', onLeft: () => setQ(-1), onRight: () => setQ(1) },
-      ...(touchOn() ? [{ label: 'Control táctil', value: () => (s.touch === 'wheel' ? 'Volante' : 'Apuntar'), hint: 'Apuntar: el coche va hacia donde señalas. Volante: izquierda/derecha y botón de gas', onLeft: setT, onRight: setT }] : []),
+      ...(touchOn() ? [{ label: 'Control táctil', value: () => (s.touch === 'wheel' ? 'Volante' : 'Apuntar'), hint: 'Apuntar: el coche va hacia donde señalas con la palanca. Volante: la palanca solo gira a izquierda y derecha', onLeft: setT, onRight: setT }] : []),
       { label: 'Música', value: () => Math.round((s.music ?? 0.6) * 10), onLeft: () => { s.music = Math.max(0, (s.music ?? 0.6) - 0.1); sound.ensure(); music.setVolume(s.music); persist(); }, onRight: () => { s.music = Math.min(1, (s.music ?? 0.6) + 0.1); sound.ensure(); music.setVolume(s.music); persist(); } },
       { label: 'Volumen', value: () => Math.round(s.volume * 10), onLeft: () => { s.volume = Math.max(0, s.volume - 0.1); sound.ensure(); sound.setVolume(s.volume); persist(); }, onRight: () => { s.volume = Math.min(1, s.volume + 0.1); sound.ensure(); sound.setVolume(s.volume); persist(); } },
       { label: 'Créditos', onAccept: creditsMenu },
@@ -475,7 +475,7 @@ let K = {};
 function tutorialTick(dt) {
   if (!tut) return; const t = race.humans[0]; if (!t) return;
   const pad = padCount() > 0;
-  K = touchOn() && !pad ? (save.settings.touch === 'wheel' ? { acc: 'GAS', steer: 'la palanca izquierda', brake: 'FRENO', nitro: 'NITRO', reset: '↺' } : { acc: 'la palanca hacia donde quieras ir', steer: 'la palanca: el coche va hacia donde señalas', brake: 'FRENO', nitro: 'NITRO', reset: '↺' }) : pad ? { acc: 'RT (o W / ↑)', steer: 'el stick izquierdo (o A/D)', brake: 'LT (o S / ↓)', nitro: 'X / RB (o Espacio)', reset: 'Y (o R)' } : { acc: 'W o ↑', steer: 'A/D o ←/→', brake: 'S o ↓', nitro: 'Espacio', reset: 'R' };
+  K = touchOn() && !pad ? (save.settings.touch === 'wheel' ? { acc: 'GAS', steer: 'la palanca izquierda', brake: 'FRENO', nitro: 'NITRO', reset: '↺' } : { acc: 'GAS (o inclina la palanca hacia donde quieras ir)', steer: 'la palanca: el coche va hacia donde señalas', brake: 'FRENO', nitro: 'NITRO', reset: '↺' }) : pad ? { acc: 'RT (o W / ↑)', steer: 'el stick izquierdo (o A/D)', brake: 'LT (o S / ↓)', nitro: 'X / RB (o Espacio)', reset: 'Y (o R)' } : { acc: 'W o ↑', steer: 'A/D o ←/→', brake: 'S o ↓', nitro: 'Espacio', reset: 'R' };
   if (race.state === 'countdown') { tutShow('¡Prepárate!', 'La carrera está a punto de empezar', 0); return; }
   const st = TUT_STEPS[tut.i]; if (!st) return;
   tut.time = (tut.time || 0) + dt; if (st.ok(t)) tut.acc += dt;   // el progreso solo suma; si te atascas 15 s, el paso se da por bueno
